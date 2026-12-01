@@ -1,106 +1,146 @@
-# Week 5 tests: modular Express + Joi + PostgreSQL
-# 1) Run database.sql in pgAdmin  2) npm start  3) run from top to bottom
+# Week 6 tests: authentication and authorization
+# Before: run users.sql (and database.sql) in pgAdmin, then npm start.
+# Run the requests from top to bottom.
 
 @baseUrl = http://localhost:3001
 
-### 1. Database health (200)
-GET {{baseUrl}}/health/database
+# Tokens are read automatically from the named login requests
+@userToken = {{loginUser.response.body.$.token}}
+@adminToken = {{loginAdmin.response.body.$.token}}
 
-### 2. GET all movies (200)
+### 1. Register a normal user (201, no password in the response)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "joe@example.com",
+  "password": "mySecret123"
+}
+
+### 2. Register the same user again (409)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "joe@example.com",
+  "password": "mySecret123"
+}
+
+### 3. Register with invalid data (400)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "not-an-email",
+  "password": "short"
+}
+
+### 4. Login with correct credentials (200, JWT returned)
+# @name loginUser
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "joe@example.com",
+  "password": "mySecret123"
+}
+
+### 5. Login with an incorrect password (401)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "joe@example.com",
+  "password": "wrongPassword"
+}
+
+### 6. Login with an unknown user (401)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "nobody@example.com",
+  "password": "mySecret123"
+}
+
+### 7. Public route without token (200)
 GET {{baseUrl}}/movies
 
-### 3. GET existing movie (200)
-GET {{baseUrl}}/movies/1
-
-### 4. GET missing movie (404)
-GET {{baseUrl}}/movies/999
-
-### 5. Invalid movie id (400, validateMovieId)
-GET {{baseUrl}}/movies/abc
-
-### 6. Valid POST (201 + Location header)
+### 8. Protected route without token (401)
 POST {{baseUrl}}/movies
 Content-Type: application/json
 
 {
-  "title": "  Arrival  ",
+  "title": "Arrival",
   "director": "Denis Villeneuve",
   "year": 2016
 }
 
-### 7. Missing required POST field (400)
+### 9. Protected route with an invalid token (401)
 POST {{baseUrl}}/movies
+Authorization: Bearer this.is.not-a-valid-token
 Content-Type: application/json
 
 {
-  "title": "Blade Runner",
-  "year": 1982
+  "title": "Arrival",
+  "director": "Denis Villeneuve",
+  "year": 2016
 }
 
-### 8. Wrong data type (400)
+### 10. Protected route with a valid user token (201)
 POST {{baseUrl}}/movies
+Authorization: Bearer {{userToken}}
 Content-Type: application/json
 
 {
-  "title": "Blade Runner",
-  "director": "Ridley Scott",
-  "year": "1982"
+  "title": "Arrival",
+  "director": "Denis Villeneuve",
+  "year": 2016
 }
 
-### 9. Unknown property (400)
-POST {{baseUrl}}/movies
-Content-Type: application/json
-
-{
-  "title": "Blade Runner",
-  "director": "Ridley Scott",
-  "year": 1982,
-  "rating": 5
-}
-
-### 10. Complete PUT (200)
-PUT {{baseUrl}}/movies/1
-Content-Type: application/json
-
-{
-  "title": "Inception: Updated Edition",
-  "director": "Christopher Nolan",
-  "year": 2010
-}
-
-### 11. Incomplete PUT (400)
-PUT {{baseUrl}}/movies/1
-Content-Type: application/json
-
-{
-  "title": "Inception"
-}
-
-### 12. Valid PATCH with one field (200)
+### 11. PATCH with a valid user token (200)
 PATCH {{baseUrl}}/movies/1
+Authorization: Bearer {{userToken}}
 Content-Type: application/json
 
 {
   "year": 2011
 }
 
-### 13. Empty PATCH (400)
-PATCH {{baseUrl}}/movies/1
+### 12. Admin-only route with a user token (403)
+DELETE {{baseUrl}}/movies/2
+Authorization: Bearer {{userToken}}
+
+### 13. Current user from the token (optional extension, 200)
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{userToken}}
+
+### 14. Register the future admin (201)
+POST {{baseUrl}}/auth/register
 Content-Type: application/json
 
-{}
+{
+  "email": "admin@example.com",
+  "password": "adminSecret123"
+}
 
-### 14. Filter and sort (200)
-GET {{baseUrl}}/movies?minYear=2000&sortBy=year
+# Now run in pgAdmin:
+#   UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';
+# and then log in (#15) to get a NEW token that contains role admin.
 
-### 15. Invalid sortBy (400)
-GET {{baseUrl}}/movies?sortBy=rating
+### 15. Login as admin (200)
+# @name loginAdmin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
 
-### 16. DELETE existing movie (204)
+{
+  "email": "admin@example.com",
+  "password": "adminSecret123"
+}
+
+### 16. Admin-only route with an admin token (204)
 DELETE {{baseUrl}}/movies/2
+Authorization: Bearer {{adminToken}}
 
-### 17. Repeat DELETE (404)
-DELETE {{baseUrl}}/movies/2
-
-### 18. Unknown route (404)
-GET {{baseUrl}}/does-not-exist
+### 17. The movie is gone (404)
+GET {{baseUrl}}/movies/2

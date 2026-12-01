@@ -1,5 +1,10 @@
-// Movie Router: the API map. Each line shows the request pipeline
-// (middleware first, then the Controller function).
+// Movie Router: the API map. Each line shows the request pipeline:
+// authenticate -> authorize -> validation -> controller
+//
+// Access rules:
+//   GET            public
+//   POST/PUT/PATCH logged-in user (role user or admin)
+//   DELETE         admin only
 import { Router } from "express";
 
 import {
@@ -10,6 +15,8 @@ import {
   updateMovie,
   deleteMovie,
 } from "../controllers/movieController.js";
+import authenticate from "../middleware/authenticate.js";
+import authorize from "../middleware/authorize.js";
 import validateMovieId from "../middleware/validateMovieId.js";
 import validateMovie from "../middleware/validateMovie.js";
 import {
@@ -19,14 +26,16 @@ import {
 
 const router = Router();
 
+// Public
 router.get("/", getMovies);
-
 router.get("/:id", validateMovieId, getMovieById);
 
-router.post("/", validateMovie(movieCreateSchema), addMovie);
+// Logged-in users
+router.post("/", authenticate, validateMovie(movieCreateSchema), addMovie);
 
 router.put(
   "/:id",
+  authenticate,
   validateMovieId,
   validateMovie(movieCreateSchema),
   replaceMovie
@@ -34,11 +43,19 @@ router.put(
 
 router.patch(
   "/:id",
+  authenticate,
   validateMovieId,
   validateMovie(movieUpdateSchema),
   updateMovie
 );
 
-router.delete("/:id", validateMovieId, deleteMovie);
+// Admin only
+router.delete(
+  "/:id",
+  authenticate,
+  authorize("admin"),
+  validateMovieId,
+  deleteMovie
+);
 
 export default router;
